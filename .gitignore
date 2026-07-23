@@ -1,0 +1,19 @@
+# uFBT / build artifacts
+dist/
+build/
+.ufbt/
+*.fap
+*.fap.dSYM/
+
+# Captured handshakes / runtime data (never commit)
+pcaps/
+*.pcap
+*.pcapng
+*.hc22000
+
+# Editor / OS cruft
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

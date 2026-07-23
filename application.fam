@@ -1,0 +1,15 @@
+App(
+    appid="auto_pcap",
+    name="Auto-PCAP",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="auto_pcap_app",
+    requires=["gui"],
+    stack_size=4 * 1024,
+    order=90,
+    fap_version=(1, 0),
+    fap_icon="images/auto_pcap_10px.png",
+    fap_category="GPIO",
+    fap_description="Automated whitelist-aware deauth + handshake capture driver for an ESP32 Marauder dev board. Port of the Shadow-Apple hcxdumptool workflow.",
+    fap_author="TBOT",
+    sources=["*.c"],
+)

@@ -1,0 +1,20 @@
+# Auto-PCAP protected-SSID whitelist (EXAMPLE).
+#
+# Copy to  apps_data/auto_pcap/whitelist.txt  on the Flipper SD, or just add
+# entries in the app (Whitelist menu) which writes that file for you.
+#
+# One SSID per line. Case-insensitive. A trailing '*' is a prefix wildcard.
+# Matching networks are NEVER deauthed.
+#
+# --- your own gear / operator networks (edit these) ---
+# MyHomeAP
+# MyPhone-Hotspot
+# Corp-*
+#
+# --- common carrier / out-of-scope nets you usually want to spare ---
+# xfinitywifi
+# CableWiFi
+# attwifi
+#
+# At a client site: add the client's networks you must NOT touch, and any
+# neighbor SSIDs outside your engagement scope.
