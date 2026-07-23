@@ -44,6 +44,10 @@ static int32_t scan_thread(void* context) {
     uint32_t scan_secs = app->settings.scan_secs;
     if(scan_secs < 5) scan_secs = 5;
 
+    // A prior attack session may have left the RX router stuck in pcap mode;
+    // clear it so this scan's list output actually reaches the parser.
+    auto_pcap_uart_force_text_mode(app->uart);
+
     auto_pcap_uart_tx_str(app->uart, "stopscan\n");
     furi_delay_ms(300);
     auto_pcap_uart_tx_str(app->uart, "clearlist -a\n");
@@ -53,6 +57,7 @@ static int32_t scan_thread(void* context) {
     auto_pcap_uart_tx_str(app->uart, "stopscan\n");
     furi_delay_ms(500);
 
+    auto_pcap_uart_force_text_mode(app->uart);
     auto_pcap_rx_accum_clear(app);
     auto_pcap_uart_tx_str(app->uart, "list -a\n");
     scan_sleep(app, 2200);

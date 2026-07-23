@@ -83,7 +83,7 @@ static const NotificationSequence sequence_capture_chirp = {
     NULL,
 };
 
-static void auto_pcap_close_pcap(AutoPcapApp* app) {
+void auto_pcap_close_pcap(AutoPcapApp* app) {
     if(app->is_writing_pcap) {
         storage_file_close(app->capture_file);
         app->is_writing_pcap = false;

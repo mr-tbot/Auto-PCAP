@@ -12,7 +12,7 @@ struct AutoPcapUart {
     FuriStreamBuffer* rx_stream;
     FuriStreamBuffer* pcap_stream;
     FuriHalSerialHandle* serial_handle;
-    bool pcap;
+    volatile bool pcap; // written by the RX IRQ and force_text_mode(); read in IRQ
     uint8_t mark_test_buf[11];
     uint8_t mark_test_idx;
     uint8_t rx_buf[AUTOPCAP_UART_RX_BUF_SIZE + 1];
@@ -140,6 +140,19 @@ void auto_pcap_uart_tx(AutoPcapUart* uart, uint8_t* data, size_t len) {
 
 void auto_pcap_uart_tx_str(AutoPcapUart* uart, const char* str) {
     auto_pcap_uart_tx(uart, (uint8_t*)str, strlen(str));
+}
+
+// Force the RX router back to console/text mode. The [BUF/BEGIN]/[BUF/CLOSE]
+// pair that toggles uart->pcap is only reset by a clean, contiguous [BUF/CLOSE].
+// If a capture is cut off (e.g. "stopscan" mid-frame) that CLOSE never arrives
+// and the flag sticks true, silently routing all later scan/list text into the
+// pcap stream -> the parser sees nothing (0 APs) and close_pcap never fires (the
+// capture counter freezes). The engine calls this at every capture boundary so
+// one missed CLOSE can't wedge the whole session.
+void auto_pcap_uart_force_text_mode(AutoPcapUart* uart) {
+    if(!uart) return;
+    uart->pcap = false;
+    uart->mark_test_idx = 0;
 }
 
 AutoPcapUart* auto_pcap_uart_init(AutoPcapApp* app) {

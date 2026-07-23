@@ -29,5 +29,9 @@ void auto_pcap_uart_tx(AutoPcapUart* uart, uint8_t* data, size_t len);
 // Convenience: transmit a null-terminated command string as-is.
 void auto_pcap_uart_tx_str(AutoPcapUart* uart, const char* str);
 
+// Force the RX router back to console/text mode (undo a stuck pcap-stream
+// routing left by a capture that never received its [BUF/CLOSE] marker).
+void auto_pcap_uart_force_text_mode(AutoPcapUart* uart);
+
 AutoPcapUart* auto_pcap_uart_init(AutoPcapApp* app);
 void auto_pcap_uart_free(AutoPcapUart* uart);

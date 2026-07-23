@@ -17,3 +17,6 @@ pcaps/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Agent scratch/backups
+.agent/

@@ -115,6 +115,11 @@ static int32_t engine_thread(void* context) {
         furi_delay_ms(500);
 
         // ---- LIST ----
+        // Guarantee the router is in text mode and the accumulator holds ONLY
+        // the list output: scanall streams a lot, and rx_accum is bounded, so a
+        // pre-scan clear would let scan chatter crowd the list off the front.
+        auto_pcap_uart_force_text_mode(app->uart);
+        auto_pcap_rx_accum_clear(app);
         tx(e, "list -a\n");
         if(!engine_sleep(e, 2200)) break; // let the full list stream in
         auto_pcap_rx_accum_snapshot(app, rxbuf, AUTOPCAP_RX_ACCUM_SIZE + 1);
@@ -196,12 +201,20 @@ static int32_t engine_thread(void* context) {
             if(!engine_sleep(e, e->settings.dwell_secs * 1000)) break;
             tx(e, "stopscan\n");
             furi_delay_ms(500);
+            // Capture boundary: flush/count this capture and force the router
+            // back to text. If the board never sent [BUF/CLOSE] (interrupted
+            // frame), this is what keeps the pcap flag from wedging the next
+            // scan into the pcap stream (0 APs + frozen counter otherwise).
+            auto_pcap_close_pcap(app);
+            auto_pcap_uart_force_text_mode(app->uart);
         }
     }
 
     // clean shutdown
     tx(e, "stopscan\n");
     furi_delay_ms(200);
+    auto_pcap_close_pcap(app);
+    auto_pcap_uart_force_text_mode(app->uart);
     auto_pcap_console_append(app, "\nStopped.\n");
 
     free(aps);

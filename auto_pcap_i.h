@@ -124,6 +124,12 @@ void auto_pcap_console_clear(AutoPcapApp* app);
 void auto_pcap_console_append(AutoPcapApp* app, const char* str);
 void auto_pcap_console_printf(AutoPcapApp* app, const char* fmt, ...);
 
+// Close the in-flight pcap capture file (if any), counting it as a capture when
+// it holds real packets (>24 bytes). Safe to call when nothing is open. The
+// engine calls this at each capture boundary so counts land promptly instead of
+// waiting for the next line of console text to flush them.
+void auto_pcap_close_pcap(AutoPcapApp* app);
+
 // ---- rx accumulation helpers (for the engine) ----
 void auto_pcap_rx_accum_clear(AutoPcapApp* app);
 // Copies current accumulation into dst (NUL-terminated, up to dst_size).
