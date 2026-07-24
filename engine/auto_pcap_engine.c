@@ -95,6 +95,18 @@ static int32_t engine_thread(void* context) {
         e->settings.save_pcap ? "ON" : "off");
     auto_pcap_console_printf(app, "protected SSIDs: %d\n", auto_pcap_whitelist_count(&e->wl));
 
+    // SavePCAP on the board gates BOTH the SD sink and the -serial sink: if it's
+    // off, "sniffpmkid -serial" streams nothing and we never see a [BUF/BEGIN].
+    // It defaults on but persists, so a board that was toggled off stays off.
+    // Self-enable here so capture never silently depends on board state.
+    if(e->settings.save_pcap) {
+        tx(e, "stopscan\n"); // "settings" only applies while not scanning
+        furi_delay_ms(200);
+        tx(e, "settings -s SavePCAP enable\n");
+        furi_delay_ms(300);
+        auto_pcap_console_append(app, "SavePCAP -> enable\n");
+    }
+
     uint32_t round = 0;
     while(e->running) {
         if(e->settings.max_rounds != 0 && round >= e->settings.max_rounds) {
