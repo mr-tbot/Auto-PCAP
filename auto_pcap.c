@@ -85,28 +85,28 @@ static const NotificationSequence sequence_capture_chirp = {
 
 void auto_pcap_close_pcap(AutoPcapApp* app) {
     if(app->is_writing_pcap) {
+        // A file is only ever opened once real packets arrived (handle_rx_pcap
+        // stages the header first), so an open file always has more than the bare
+        // 24-byte pcap header -> it's a real capture worth counting.
         storage_file_close(app->capture_file);
         app->is_writing_pcap = false;
-        // >24 bytes = more than just the pcap global header, i.e. real packets.
-        if(app->pcap_bytes > 24) {
-            app->session_pcap_count++;
-            auto_pcap_console_printf(
-                app,
-                "  [+capture #%lu  %lu bytes]\n",
-                (unsigned long)app->session_pcap_count,
-                (unsigned long)app->pcap_bytes);
-            if(app->settings.chirp) {
-                notification_message(app->notifications, &sequence_capture_chirp);
-            }
-        } else {
-            // Markers fired and a stream opened, but nothing (or only the pcap
-            // header) came through -> board streamed no handshake this window.
-            auto_pcap_console_printf(
-                app, "  [pcap closed empty: %lu b, no handshake]\n",
-                (unsigned long)app->pcap_bytes);
+        app->session_pcap_count++;
+        auto_pcap_console_printf(
+            app,
+            "  [+capture #%lu  %lu bytes]\n",
+            (unsigned long)app->session_pcap_count,
+            (unsigned long)app->pcap_bytes);
+        if(app->settings.chirp) {
+            notification_message(app->notifications, &sequence_capture_chirp);
         }
-        app->pcap_bytes = 0;
+    } else if(app->pcap_stage_len > 0) {
+        // Window streamed only the pcap header (no frame). No file was created,
+        // so there is nothing to save or delete -> just note it.
+        auto_pcap_console_printf(
+            app, "  [pcap empty: %u b, no handshake]\n", (unsigned)app->pcap_stage_len);
     }
+    app->pcap_bytes = 0;
+    app->pcap_stage_len = 0;
 }
 
 static void auto_pcap_handle_rx_data(uint8_t* buf, size_t len, void* context) {
@@ -131,23 +131,46 @@ static void auto_pcap_handle_rx_data(uint8_t* buf, size_t len, void* context) {
 
 static void auto_pcap_handle_rx_pcap(uint8_t* buf, size_t len, void* context) {
     AutoPcapApp* app = context;
-    if(!app->is_writing_pcap) {
-        const char* dir =
-            app->session_dir[0] ? app->session_dir : AUTOPCAP_APP_FOLDER_PCAPS;
-        if(sequential_file_open(app->storage, app->capture_file, dir, "hs", "pcap")) {
+
+    // Already streaming a real capture: append straight to the open file.
+    if(app->is_writing_pcap) {
+        uint16_t written = storage_file_write(app->capture_file, buf, len);
+        app->pcap_bytes += written;
+        return;
+    }
+
+    // Not open yet. The board emits the 24-byte pcap global header at the start
+    // of every "sniffpmkid -serial" window, even when it captures no frame. Stage
+    // bytes and only create a file once we pass the header, so empty windows never
+    // litter the SD with 24-byte junk pcaps. Staging tops out at 25 (we open the
+    // moment we exceed 24), so pcap_stage[32] can never overflow.
+    size_t off = 0;
+    while(off < len) {
+        app->pcap_stage[app->pcap_stage_len++] = buf[off++];
+        if(app->pcap_stage_len > 24) {
+            const char* dir =
+                app->session_dir[0] ? app->session_dir : AUTOPCAP_APP_FOLDER_PCAPS;
+            if(!sequential_file_open(app->storage, app->capture_file, dir, "hs", "pcap")) {
+                auto_pcap_console_append(app, "  [pcap open FAILED - SD?]\n");
+                app->pcap_stage_len = 0;
+                return;
+            }
             app->is_writing_pcap = true;
             app->pcap_bytes = 0;
-            // First proof-of-life that the board is actually streaming pcap
-            // over serial (i.e. a [BUF/BEGIN] marker was seen). If this line
-            // never appears, the markers never arrive -> command/firmware/UART.
+            // Proof the board is streaming a real capture (a [BUF/BEGIN] plus
+            // more than the header arrived). Never printed for header-only windows.
             auto_pcap_console_append(app, "  [pcap stream opened]\n");
-        } else {
-            auto_pcap_console_append(app, "  [pcap open FAILED - SD?]\n");
-            return; // couldn't open; drop
+            uint16_t w =
+                storage_file_write(app->capture_file, app->pcap_stage, app->pcap_stage_len);
+            app->pcap_bytes += w;
+            app->pcap_stage_len = 0;
+            if(off < len) {
+                uint16_t w2 = storage_file_write(app->capture_file, buf + off, len - off);
+                app->pcap_bytes += w2;
+            }
+            return;
         }
     }
-    uint16_t written = storage_file_write(app->capture_file, buf, len);
-    app->pcap_bytes += written;
 }
 
 // ============================ capture sessions ============================

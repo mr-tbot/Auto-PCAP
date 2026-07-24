@@ -94,6 +94,10 @@ struct AutoPcapApp {
     File* capture_file;
     bool is_writing_pcap;
     uint32_t pcap_bytes;
+    // Staging so a capture window that streams only the 24-byte pcap global
+    // header (no frame) never creates a junk file on the SD.
+    uint8_t pcap_stage[32];
+    size_t pcap_stage_len;
 
     // Text input scratch (whitelist add)
     char text_input_store[AUTOPCAP_TEXT_INPUT_STORE_SIZE + 1];
