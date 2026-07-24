@@ -52,12 +52,15 @@ static void select_targets(AutoPcapEngine* e, AutoPcapApRecord* aps, int n, int*
         int len = snprintf(cmd, sizeof(cmd), "select -a ");
         int in_chunk = 0;
         while(i < tcount && in_chunk < SELECT_CHUNK) {
+            // Marauder tokenizes the command line on SPACES, then reads only the
+            // single token after "-a" and splits THAT on commas. So the index
+            // list must be comma-joined with NO spaces ("0,1,2"), else only the
+            // first index registers and "-l" ends up with an empty selection
+            // ("You don't have any targets selected...") -> zero captures.
+            if(in_chunk > 0) len += snprintf(cmd + len, sizeof(cmd) - len, ",");
             len += snprintf(cmd + len, sizeof(cmd) - len, "%d", target_idx[i]);
             i++;
             in_chunk++;
-            if(i < tcount && in_chunk < SELECT_CHUNK) {
-                len += snprintf(cmd + len, sizeof(cmd) - len, ", ");
-            }
         }
         len += snprintf(cmd + len, sizeof(cmd) - len, "\n");
         tx(e, cmd);
@@ -179,35 +182,36 @@ static int32_t engine_thread(void* context) {
             if(!seen && chan_count < 14) channels[chan_count++] = ch;
         }
 
-        // ---- DEAUTH + CAPTURE per channel ----
-        for(int c = 0; c < chan_count && e->running; c++) {
-            char cmd[64];
-            if(e->settings.force_deauth) {
-                snprintf(
-                    cmd, sizeof(cmd), "sniffpmkid -c %d -d -l%s\n", channels[c],
-                    e->settings.save_pcap ? " -serial" : "");
-                auto_pcap_console_printf(
-                    app, "ch %d: deauth+capture %lus\n", channels[c],
-                    (unsigned long)e->settings.dwell_secs);
-            } else {
-                snprintf(
-                    cmd, sizeof(cmd), "sniffpmkid -c %d%s\n", channels[c],
-                    e->settings.save_pcap ? " -serial" : "");
-                auto_pcap_console_printf(
-                    app, "ch %d: passive capture %lus\n", channels[c],
-                    (unsigned long)e->settings.dwell_secs);
-            }
-            tx(e, cmd);
-            if(!engine_sleep(e, e->settings.dwell_secs * 1000)) break;
-            tx(e, "stopscan\n");
-            furi_delay_ms(500);
-            // Capture boundary: flush/count this capture and force the router
-            // back to text. If the board never sent [BUF/CLOSE] (interrupted
-            // frame), this is what keeps the pcap flag from wedging the next
-            // scan into the pcap stream (0 APs + frozen counter otherwise).
-            auto_pcap_close_pcap(app);
-            auto_pcap_uart_force_text_mode(app->uart);
-        }
+        // ---- DEAUTH + CAPTURE (targeted, whitelist-aware) ----
+        // ONE "sniffpmkid -l" run captures across every selected (non-whitelisted)
+        // AP; the firmware covers their channels for us. Do NOT add "-c": pinning
+        // a channel would silently drop every selected AP that isn't on it, which
+        // is what the old per-channel loop did. "-l" needs the non-empty selection
+        // made just above (see select_targets comma-format note). Window scales
+        // with the number of distinct target channels so -l has time to cover them.
+        uint32_t cap_ms =
+            e->settings.dwell_secs * 1000u * (chan_count > 0 ? (uint32_t)chan_count : 1u);
+        if(cap_ms > 180000u) cap_ms = 180000u; // hard cap so one round can't run away
+        char cmd[64];
+        snprintf(
+            cmd, sizeof(cmd), "sniffpmkid%s -l%s\n",
+            e->settings.force_deauth ? " -d" : "",
+            e->settings.save_pcap ? " -serial" : "");
+        auto_pcap_console_printf(
+            app, "%s: %d targets / %d ch, %lus\n",
+            e->settings.force_deauth ? "deauth+capture" : "passive capture", tcount,
+            chan_count, (unsigned long)(cap_ms / 1000));
+        tx(e, cmd);
+        bool ran = engine_sleep(e, cap_ms);
+        tx(e, "stopscan\n");
+        furi_delay_ms(ran ? 500 : 100);
+        // Capture boundary: flush/count this capture and force the router back to
+        // text. If the board never sent [BUF/CLOSE] (interrupted frame), this is
+        // what keeps the pcap flag from wedging the next scan into the pcap stream
+        // (0 APs + frozen counter otherwise).
+        auto_pcap_close_pcap(app);
+        auto_pcap_uart_force_text_mode(app->uart);
+        if(!ran) break; // stop requested mid-capture
     }
 
     // clean shutdown

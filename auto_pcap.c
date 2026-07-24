@@ -98,6 +98,12 @@ void auto_pcap_close_pcap(AutoPcapApp* app) {
             if(app->settings.chirp) {
                 notification_message(app->notifications, &sequence_capture_chirp);
             }
+        } else {
+            // Markers fired and a stream opened, but nothing (or only the pcap
+            // header) came through -> board streamed no handshake this window.
+            auto_pcap_console_printf(
+                app, "  [pcap closed empty: %lu b, no handshake]\n",
+                (unsigned long)app->pcap_bytes);
         }
         app->pcap_bytes = 0;
     }
@@ -131,7 +137,12 @@ static void auto_pcap_handle_rx_pcap(uint8_t* buf, size_t len, void* context) {
         if(sequential_file_open(app->storage, app->capture_file, dir, "hs", "pcap")) {
             app->is_writing_pcap = true;
             app->pcap_bytes = 0;
+            // First proof-of-life that the board is actually streaming pcap
+            // over serial (i.e. a [BUF/BEGIN] marker was seen). If this line
+            // never appears, the markers never arrive -> command/firmware/UART.
+            auto_pcap_console_append(app, "  [pcap stream opened]\n");
         } else {
+            auto_pcap_console_append(app, "  [pcap open FAILED - SD?]\n");
             return; // couldn't open; drop
         }
     }
